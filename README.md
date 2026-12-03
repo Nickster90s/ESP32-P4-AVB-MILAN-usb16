@@ -3,8 +3,9 @@
 A Waveshare ESP32-P4-ETH as a 16-in / 16-out USB (UAC2) sound card that is an
 AVB/Milan entity on the network:
 
+- **USB:** 16 in / 16 out, UAC2, 32 bit (S32_LE), asynchronous with feedback.
 - **Talker:** USB playback 1-8 and 9-16 as two 8-channel AAF streams
-  (INT32, 24 bits used, class A), plus a CRF media-clock stream.
+  (INT32, all 32 bits, class A), plus a CRF media-clock stream.
 - **Listener:** two 8-channel inputs (AAF, or legacy IEC 61883-6 AM824 as
   MOTU and some Auvitran setups send) to USB capture 1-8 and 9-16, plus a CRF
   input. Milan binding (BIND_RX + probing), saved across reboots.
@@ -16,10 +17,12 @@ AVB/Milan entity on the network:
 - Presentation time offset of the outputs (max transit time) settable from
   the controller; 2 ms by default.
 
-Status (2026-12-03): gPTP, MSRP/MVRP, MAAP, AVDECC discovery and listener
-binding work against an AVB bridge and an Auvitran; receive verified (no loss,
-clock following). Transmit and the Hive/Milan view are not tested yet. See
-`CLAUDE.md` for the details, the measurements and what is open.
+Status (2026-12-03): Hive shows it as Milan 1.2. Against an AVB bridge and an
+Auvitran at 96 kHz: 16 channels each way bit-exact over 5 minutes (also with
+random 32-bit audio), following the Auvitran's media clock. Round-trip
+latency of the device alone is about the presentation offset + 0.9 ms
+(1.35 ms at a 0.5 ms offset, Linux host). Not yet tested: macOS/Windows,
+CRF output, hours-long soaks. See `CLAUDE.md` for the details.
 
 Derived from `../esp32p4-aoip-usb16` (USB side, Ethernet tuning, audio task)
 and `../esp32p4-avb-rx` (gPTP, SRP, AVDECC). Not affiliated with Avnu,
