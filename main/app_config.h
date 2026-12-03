@@ -143,7 +143,7 @@
 // administered OUI placeholder | "NSAV" | 0x03 (FPGA endpoint 0x01, DAC8 0x02).
 // A NEW MODEL ID IS NEEDED WHENEVER THE DESCRIPTOR TREE CHANGES: Hive caches
 // the model by this ID and does not re-read descriptors it believes it knows.
-#define AP_ENTITY_MODEL_ID  { 0x02, 0xFF, 0xEE, 0x4E, 0x53, 0x41, 0x56, 0x03 }
+#define AP_ENTITY_MODEL_ID  { 0x02, 0xFF, 0xEE, 0x4E, 0x53, 0x41, 0x56, 0x04 }
 
 // ---------------------------------------------------------------------------
 // Task layout

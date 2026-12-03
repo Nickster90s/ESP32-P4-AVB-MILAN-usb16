@@ -1040,7 +1040,7 @@ static uint32_t d_control(uint8_t *d)
     wr32(d + 70, 0);                             // block_latency
     wr32(d + 74, 0);                             // control_latency
     wr16(d + 78, 0);                             // control_domain
-    wr16(d + 80, 0x0000);                        // control_value_type CONTROL_LINEAR_UINT8
+    wr16(d + 80, 0x0001);                        // control_value_type CONTROL_LINEAR_UINT8 (0x0000 is INT8: Hive log 2026-12-03)
     memcpy(d + 82, IDENTIFY_TYPE, 8);
     wr32(d + 90, 0);                             // reset_time: none (the controller switches it off)
     wr16(d + 94, 104);                           // values_offset
@@ -1489,7 +1489,11 @@ static void aem_handle(const uint8_t *frame, const uint8_t *pdu, uint32_t n)
     }
 
     case AEM_GET_COUNTERS:
-        aecp_answer(frame, pdu, pl_counters, dt, di);
+        // No entity counters: NOT_IMPLEMENTED, which Milan does not require.
+        // NO_SUCH_DESCRIPTOR here made Hive call the entity not IEEE 1722.1
+        // compliant (and so not fully Milan).
+        if (dt == DESC_ENTITY) aecp_echo(frame, pdu, n, AECP_AEM_RSP, AECP_ST_NOT_IMPLEMENTED);
+        else aecp_answer(frame, pdu, pl_counters, dt, di);
         break;
 
     case AEM_GET_AUDIO_MAP: {

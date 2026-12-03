@@ -3,8 +3,8 @@
 //   USB OUT hook (audio_out.c) --avtp_tx_write_at--> transmit ring --audio task--> EMAC
 //
 // Three stream outputs, as the AVDECC model has them:
-//   0, 1  AAF, 8 channels each (playback channels 1-8, 9-16), INT_32BIT with
-//         the 24 significant bits on top, 6 frames/packet at 48 kHz or 12 at
+//   0, 1  AAF, 8 channels each (playback channels 1-8, 9-16), INT_32BIT, all
+//         32 bits of the host's S32_LE samples, 6 frames/packet at 48 kHz or 12 at
 //         96 kHz: one packet per stream every 125 us (class A).
 //   2     CRF, audio-sample type, 48 kHz base, one timestamp every 96 base
 //         samples (Milan's 0x041060010000BB80): 500 packets/s.
@@ -62,7 +62,7 @@ esp_err_t avtp_tx_start(void);          // the audio task (pump + sender)
 
 // USB side (audio_out.c).
 void avtp_tx_silence_to(uint64_t now);                                       // host not playing
-void avtp_tx_write_at(const uint8_t *le24, uint32_t nframes, int64_t idx);   // from the USB ISR
+void avtp_tx_write_at(const uint8_t *le32, uint32_t nframes, int64_t idx);   // from the USB ISR
 
 // Control side (AVB task). A stream sends only while it is configured AND on.
 void avtp_tx_configure(int out, const uint8_t stream_id[8], const uint8_t dest_mac[6],

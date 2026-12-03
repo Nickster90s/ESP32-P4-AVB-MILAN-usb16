@@ -6,8 +6,7 @@
 // hands them to the host's capture endpoint and zeroes them, so an unwritten
 // slot reads as silence and old audio can never come round again.
 //
-// Samples are stored as the USB side wants them (24 bit, little endian,
-// packed), so the pump's read is a copy.
+// Samples are stored as the USB side wants them (S32_LE), so the read is a copy.
 
 #ifndef JITTERBUF_H
 #define JITTERBUF_H
@@ -34,33 +33,16 @@ void jb_init(void);
 
 bool jb_ready(void);                     // always true here (no DMA to learn)
 
-// The pump: copy `nframes` frames from the playout position into `le24`
-// (nframes * AP_NCH * 3 bytes), zero them in the ring and advance. `peaks`
+// The pump: copy `nframes` frames from the playout position into `le32`
+// (nframes * AP_NCH * 4 bytes), zero them in the ring and advance. `peaks`
 // (AP_NCH entries, 24-bit magnitude) is raised to the block's peak if not NULL.
-void jb_read(uint8_t *le24, uint32_t nframes, uint32_t *peaks);
+void jb_read(uint8_t *le32, uint32_t nframes, uint32_t *peaks);
 
 // Map the timeline so that `playout_idx` is at the DAC now, and clear the
 // ring. Called on (re)anchor only.
 void jb_reset(uint64_t playout_idx);
 
-// Write one packet's worth of audio.
-//
-//   first_idx   absolute sample index of the OLDEST frame in the packet
-//   nframes     frames in the packet (fpp)
-//   nslots      channels interleaved per frame on the wire
-//   slot_to_ch  slot -> local channel, or -1 to discard that slot
-//   be24        pointer to nframes * nslots * 3 bytes
-//
-// Returns true if the packet landed, false if it was dropped (late/future).
-bool jb_write(uint64_t first_idx, uint32_t nframes,
-              uint32_t nslots, const int8_t *slot_to_ch, const uint8_t *be24);
-
 int64_t jb_play_peek(void);                // the same, without a lock (one writer)
-
-// Word-wise write straight from the Ethernet DMA buffer; see jitterbuf.c for
-// the conditions (nslots % 4 == 0 consecutive channels from ch0, ch0 % 4 == 0).
-bool jb_write_be24_words(uint64_t first_idx, uint32_t nframes, uint32_t nslots, uint32_t ch0,
-                         const volatile uint32_t *src, uint32_t *peaks);
 
 // AAF samples straight from the Ethernet DMA buffer; see jitterbuf.c.
 bool jb_write_aaf_words(uint64_t first_idx, uint32_t nframes, uint32_t nch_wire,

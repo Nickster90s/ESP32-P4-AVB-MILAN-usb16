@@ -19,12 +19,13 @@
 static const char *TAG = "avtp_tx";
 
 // ---------------------------------------------------------------------------
-// Transmit ring: wire order (24-bit big endian), AP_NTX channels per frame,
-// addressed by absolute sample index like the receive ring.
+// Transmit ring: wire order (32-bit big endian, AAF INT32), AP_NTX channels
+// per frame, addressed by absolute sample index like the receive ring. A
+// packet is then a straight copy of 32 bytes per frame and stream.
 // ---------------------------------------------------------------------------
 #define TXR_FRAMES   1024                       // 10.7 ms at 96 kHz
 #define TXR_MASK     (TXR_FRAMES - 1)
-#define FRAME_BYTES  (AP_NTX * 3)
+#define FRAME_BYTES  (AP_NTX * 4)
 
 static uint8_t (*s_ring)[FRAME_BYTES];
 static volatile int64_t s_w;                    // next index the USB hook writes; one writer
@@ -50,7 +51,7 @@ static volatile uint16_t s_tx_peak[AP_NTX];
 
 // The USB packet hook files each host packet where the clock says it belongs
 // (audio_out.c). ISR context.
-void IRAM_ATTR avtp_tx_write_at(const uint8_t *le24, uint32_t nframes, int64_t idx)
+void IRAM_ATTR avtp_tx_write_at(const uint8_t *le32, uint32_t nframes, int64_t idx)
 {
     if (!s_ring) return;
     int64_t w = s_w;
@@ -62,18 +63,18 @@ void IRAM_ATTR avtp_tx_write_at(const uint8_t *le24, uint32_t nframes, int64_t i
         s_ring_jumps++;
     }
     for (uint32_t f = 0; f < nframes; f++) {
-        uint8_t *row = s_ring[(uint64_t)(idx + f) & TXR_MASK];
-        const uint8_t *s = le24 + (size_t)f * FRAME_BYTES;
-        for (int c = 0; c < AP_NTX; c++, s += 3, row += 3) { row[0] = s[2]; row[1] = s[1]; row[2] = s[0]; }
+        uint32_t *row = (uint32_t *)s_ring[(uint64_t)(idx + f) & TXR_MASK];
+        const uint32_t *s = (const uint32_t *)(le32 + (size_t)f * FRAME_BYTES);   // USB buffers are 4-byte aligned
+        for (int c = 0; c < AP_NTX; c++) row[c] = __builtin_bswap32(s[c]);
     }
     s_w = idx + nframes;
 
     static uint32_t n;                          // meters: one packet in sixteen
     if ((++n & 15) == 0) {
         for (uint32_t f = 0; f < nframes; f++) {
-            const uint8_t *s = le24 + (size_t)f * FRAME_BYTES;
-            for (int c = 0; c < AP_NTX; c++, s += 3) {
-                const int32_t v = (int16_t)((uint16_t)s[2] << 8 | s[1]);
+            const uint8_t *s = le32 + (size_t)f * FRAME_BYTES;
+            for (int c = 0; c < AP_NTX; c++, s += 4) {
+                const int32_t v = (int16_t)((uint16_t)s[3] << 8 | s[2]);
                 const uint16_t m = (uint16_t)(v < 0 ? (v == -32768 ? 32767 : -v) : v);
                 if (m > s_tx_peak[c]) s_tx_peak[c] = m;
             }
@@ -334,13 +335,9 @@ static void tx_task(void *arg)
                         memset(d, 0, (size_t)fpp * AP_AAF_CH * 4);   // not written yet, or overwritten
                         s_st.out[i].underruns++;
                     } else {
-                        const uint32_t c0 = (uint32_t)i * AP_AAF_CH * 3;
-                        for (int64_t f = 0; f < fpp; f++) {
-                            const uint8_t *s = s_ring[(uint64_t)(src + f) & TXR_MASK] + c0;
-                            for (int c = 0; c < AP_AAF_CH; c++, s += 3, d += 4) {
-                                d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 0;
-                            }
-                        }
+                        const uint32_t c0 = (uint32_t)i * AP_AAF_CH * 4;
+                        for (int64_t f = 0; f < fpp; f++, d += AP_AAF_CH * 4)
+                            memcpy(d, s_ring[(uint64_t)(src + f) & TXR_MASK] + c0, AP_AAF_CH * 4);
                     }
                     len = ETH_VLAN_HDR + AAF_HDR + (uint32_t)fpp * AP_AAF_CH * 4;
                 } else {

@@ -12,3 +12,6 @@ dist/
 build-p4v3/
 sdkconfig.p4v3
 sdkconfig.p4v3.old
+
+# Hive logs dropped here while testing
+*.log
