@@ -158,13 +158,11 @@ drifting as it warms; we follow, phase error 0).
   cannot include two Milan hops at 2 ms each.
 
 ## Not yet tested
-1. ~~Transmit on the wire~~ (works, see above). Hive's Milan badge itself.
-2. Hive's view: enumeration, Milan badge, the descriptors (clusters, maps,
-   identify control layout).
-3. CRF input as clock source (code path exists, never had a CRF stream);
-   CRF output never received by anyone.
-4. 96 kHz on the network (the Auvitran runs 48k); AAF reception (only AM824
-   seen so far).
+1. CRF OUTPUT (us as media clock master) never received by anyone.
+2. macOS / Windows hosts; 48 kHz with AAF; soaks of hours.
+3. RTL with lower presentation times on the Auvitran side (needs the user).
+4. MU16-style RTL inside one device (USB out -> USB in) was never measured;
+   there is no local loopback mode.
 5. Software pacing: two AAF packets per stream per 250 us wake (class A
    nominally one per 125 us). If a bridge drops them, go to a 125 us tick.
 
