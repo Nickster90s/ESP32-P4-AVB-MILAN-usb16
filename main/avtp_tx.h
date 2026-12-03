@@ -79,6 +79,9 @@ void avtp_tx_take_peaks(uint32_t out[AP_NTX]);
 
 // How far ahead of nominal packets are sent. Bench knob.
 void     avtp_tx_set_lead_us(uint32_t us);
+// TX_DELAY: how far behind the clock the data a packet carries is (bench knob).
+void     avtp_tx_set_delay_us(uint32_t us);
+uint32_t avtp_tx_get_delay_us(void);
 uint32_t avtp_tx_get_lead_us(void);
 
 #endif // AVTP_TX_H

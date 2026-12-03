@@ -3,6 +3,7 @@
 #include "eth_ts.h"
 #include "media_clock.h"
 #include "audio_out.h"
+#include "jitterbuf.h"
 #include "avb_util.h"
 
 #include <string.h>
@@ -35,7 +36,10 @@ static uint32_t s_ring_jumps;
 // HOW FAR BEHIND THE CLOCK THE DATA IS (USB16): a packet stamped T carries the
 // frames filed under T - TX_DELAY. It must exceed the send lead plus one USB
 // packet plus a late USB interrupt.
-static uint32_t tx_delay_frames(void) { return rate_hz() * 5 / 8000; }   // 0.625 ms
+static volatile int32_t s_delay_frames;          // 0: default below; bench-settable (console 'T')
+static uint32_t tx_delay_frames(void) { return s_delay_frames ? (uint32_t)s_delay_frames : rate_hz() * 5 / 8000; }   // 0.625 ms
+void avtp_tx_set_delay_us(uint32_t us) { s_delay_frames = (int32_t)((uint64_t)us * rate_hz() / 1000000); }
+uint32_t avtp_tx_get_delay_us(void) { return (uint32_t)((uint64_t)tx_delay_frames() * 1000000 / rate_hz()); }
 
 // Host not playing: the streams carry silence. Zero everything up to `now`.
 void avtp_tx_silence_to(uint64_t now)
@@ -124,6 +128,12 @@ static out_rt_t  s_rt[AVTP_TX_N];
 static avtp_tx_stats_t s_st;
 static TaskHandle_t s_tx_task;
 static volatile int32_t s_lead_frames;
+// LOCAL LOOPBACK (bench, console 'L'): every AAF packet we build is also
+// written into our own receive ring at its presentation index -- what an
+// ideal listener plays -- and the network inputs are ignored. The RTL meter
+// then measures this device alone (USB -> talker -> presentation -> USB),
+// the path a "network in -> host -> network out" figure is about.
+volatile bool g_avtp_loopback;
 
 void avtp_tx_configure(int out, const uint8_t sid[8], const uint8_t dmac[6], uint16_t vid, uint8_t pcp)
 {
@@ -265,7 +275,7 @@ static void tx_task(void *arg)
     (void)arg;
     static uint8_t pkt[PKT_MAX] __attribute__((aligned(4)));
     const uint32_t rate = rate_hz();
-    const int64_t  delay = tx_delay_frames();
+
     const uint32_t fpp_aaf = rate_get()->fpp;
     const uint32_t fpp_crf = rate / (CRF_BASE_HZ / CRF_INTERVAL);       // 96 base samples = 2 ms
     s_lead_frames = (int32_t)(rate / 4000);                             // 0.25 ms, one wake period
@@ -282,6 +292,7 @@ static void tx_task(void *arg)
             last = t;
         }
         audio_out_pump();                       // USB <-> rings, one block; also publishes the fast clock
+        const int64_t delay = tx_delay_frames();
         uint64_t now_u;
         if (!s_have_w || !mclk_now_samples(&now_u)) continue;
         const int64_t now = (int64_t)now_u;
@@ -340,6 +351,12 @@ static void tx_task(void *arg)
                             memcpy(d, s_ring[(uint64_t)(src + f) & TXR_MASK] + c0, AP_AAF_CH * 4);
                     }
                     len = ETH_VLAN_HDR + AAF_HDR + (uint32_t)fpp * AP_AAF_CH * 4;
+                    if (g_avtp_loopback) {
+                        uint64_t pidx; uint32_t frac;
+                        if (mclk_idx_of_ns((int64_t)t_ns + r->offset_ns, &pidx, &frac))
+                            jb_write_be32(pidx + (frac >= 0x80000000u), (uint32_t)fpp, (uint32_t)i * AP_AAF_CH,
+                                          AP_AAF_CH, p + AAF_HDR);
+                    }
                 } else {
                     memcpy(pkt, r->hdr, ETH_VLAN_HDR + CRF_HDR);
                     uint8_t *p = pkt + ETH_VLAN_HDR;

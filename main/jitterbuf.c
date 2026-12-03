@@ -66,13 +66,22 @@ uint64_t jb_rx_head(void)
     return v;
 }
 
-void jb_step_playout(int64_t delta_frames)
+// Move the read position. Called from the USB interrupt, so it must be short:
+// stepping BACK re-reads slots that were zeroed when read (silence); stepping
+// FORWARD skips slots that may hold audio written for them, which would come
+// round again a ring later -- only those are cleared. Only a jump of half the
+// ring or more clears it all.
+void IRAM_ATTR jb_step_playout(int64_t delta_frames)
 {
     portENTER_CRITICAL_SAFE(&s_mux);
+    const int64_t from = s_play;
     s_play += delta_frames;
     s_st.playout_steps++;
     portEXIT_CRITICAL_SAFE(&s_mux);
-    memset(s_ring, 0, RING_BYTES);
+    if (delta_frames <= 0) return;
+    if (delta_frames >= AP_RING_FRAMES / 2) { memset(s_ring, 0, RING_BYTES); return; }
+    for (int64_t i = from; i < from + delta_frames; i++)
+        memset(s_ring[(uint64_t)i & AP_RING_MASK], 0, FRAME_BYTES);
 }
 
 int64_t IRAM_ATTR jb_play_peek(void)
@@ -137,6 +146,29 @@ bool IRAM_ATTR jb_write_aaf_words(uint64_t first_idx, uint32_t nframes, uint32_t
         }
     }
 
+    const uint64_t end = first_idx + nframes;
+    if ((int64_t)end - (int64_t)s_rx_head > 0) s_rx_head = end;
+    s_st.pkt_written++;
+    return true;
+}
+
+// LOCAL LOOPBACK (avtp_tx.c, bench): a packet we send, written where a
+// listener would play it. `be32` is `nframes` x `nch` 32-bit big-endian
+// samples (the AAF payload), into ring channels ch0.. .
+bool jb_write_be32(uint64_t first_idx, uint32_t nframes, uint32_t ch0, uint32_t nch, const uint8_t *be32)
+{
+    if (!s_anchored || ch0 + nch > AP_NCH) return false;
+    const int64_t read_a = jb_play_peek();
+    const int64_t ahead = (int64_t)first_idx - read_a;
+    if (ahead + (int64_t)nframes <= 0) { s_st.pkt_late++; return false; }
+    if (ahead + (int64_t)nframes > AP_FUTURE_GUARD_FRAMES) { s_st.pkt_future++; return false; }
+    const uint32_t *src = (const uint32_t *)be32;
+    for (uint32_t f = 0; f < nframes; f++, src += nch) {
+        const int64_t ix = (int64_t)first_idx + f;
+        if (ix < read_a) { s_st.frames_part_late++; continue; }
+        uint32_t *row = (uint32_t *)s_ring[(uint64_t)ix & AP_RING_MASK] + ch0;
+        for (uint32_t c = 0; c < nch; c++) row[c] = __builtin_bswap32(src[c]);
+    }
     const uint64_t end = first_idx + nframes;
     if ((int64_t)end - (int64_t)s_rx_head > 0) s_rx_head = end;
     s_st.pkt_written++;

@@ -40,6 +40,8 @@ static void help(void)
       "  r            re-anchor the playout pointer now\n"
       "  n <name>     entity name\n"
       "  e            AVDECC entities heard on the network\n"
+      "  T <d> [l]    transmit delay / send lead, us (bench; defaults 625 / 250)\n"
+      "  L <0|1>      local loopback: our outputs into our inputs at presentation time (bench, RTL)\n"
       "  c <in> <eid> <idx>  bind input 0..2 to talker <eid> stream <idx> (as BIND_RX)\n"
       "  u            forget all input bindings\n"
       "  E            restart the EMAC (as the RX watchdog does)\n"
@@ -195,6 +197,16 @@ static void console_task(void *arg)
             if (*arg) { avdecc_set_entity_name(arg); printf("name -> %s\n", arg); }
             break;
         case 'e': avdecc_print_entities(); break;
+        case 'T': {                                  // T <delay us> [lead us]
+            unsigned d = 0, l = 0; int n = sscanf(arg, "%u %u", &d, &l);
+            if (n >= 1) avtp_tx_set_delay_us(d);
+            if (n >= 2) avtp_tx_set_lead_us(l);
+            printf("tx delay %u us, lead %u us\n", (unsigned)avtp_tx_get_delay_us(), (unsigned)avtp_tx_get_lead_us());
+            break;
+        }
+        case 'L': { extern volatile bool g_avtp_loopback; g_avtp_loopback = atoi(arg) != 0;
+                    printf("local loopback %s (outputs 1-16 -> inputs 1-16 at presentation time; network inputs ignored)\n",
+                           g_avtp_loopback ? "ON" : "off"); break; }
         case 'D': { extern volatile int g_srp_dump; g_srp_dump = *arg ? atoi(arg) : 10; break; }
         case 'c': {                                  // c <input> <talker entity id, 16 hex> <talker stream index>
             int in = -1; char hex[20] = {0}; unsigned uid = 0;

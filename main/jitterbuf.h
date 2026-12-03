@@ -49,6 +49,9 @@ bool jb_write_aaf_words(uint64_t first_idx, uint32_t nframes, uint32_t nch_wire,
                         uint32_t ch0, uint32_t nch_use, const volatile uint32_t *wd,
                         uint32_t *peaks, bool am824);
 
+// Local loopback (bench): our own AAF payload, written at its presentation index.
+bool jb_write_be32(uint64_t first_idx, uint32_t nframes, uint32_t ch0, uint32_t nch, const uint8_t *be32);
+
 uint64_t jb_playout_idx(void);           // absolute sample at the DAC now
 uint64_t jb_rx_head(void);
 void     jb_step_playout(int64_t delta_frames);

@@ -256,6 +256,8 @@ void IRAM_ATTR avtp_rx_aaf_peek(const volatile uint32_t *w, uint32_t len, uint32
         extern uint32_t g_rx_raw[8];
         for (int i = 0; i < 8; i++) g_rx_raw[i] = wd[i];
     }
+    extern volatile bool g_avtp_loopback;
+    if (g_avtp_loopback) return;                  // bench: the ring carries our own streams
     if (!jb_write_aaf_words(idx, nframes, nch, (uint32_t)in * AP_AAF_CH,
                             nch < AP_AAF_CH ? nch : AP_AAF_CH, wd,
                             s_peak + in * AP_AAF_CH, am824)) {

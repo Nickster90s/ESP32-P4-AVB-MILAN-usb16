@@ -4,7 +4,7 @@
 //
 //   gcc -O2 -o rtl tools/rtl.c -lasound
 //   ./rtl [device] [rate] [period] [periods] [channel] [format]
-//   ./rtl hw:3,0 96000 32 2 1 S24_3LE
+//   ./rtl hw:3,0 96000 32 2 1 S24_3LE [seconds] [v]   (v: print every marker)
 //
 // The playback stream is primed with `periods` periods of silence before the
 // start (what any duplex client does), so the figure includes the host
@@ -84,7 +84,9 @@ int main(int argc, char **argv)
     uint8_t *buf = calloc(period, fb);
     for (unsigned i = 0; i < periods; i++) snd_pcm_writei(pl, buf, period);   // prime: starts both (linked)
 
-    const long total = rate * 4L;                          // 4 s
+    const long secs = argc > 7 ? atol(argv[7]) : 4;
+    const int verbose = argc > 8;
+    const long total = rate * secs;
     long wpos = periods * period, rpos = 0, mark_at = -1, found_at = -1;
     int match = 0, xruns = 0, results = 0;
     long sum = 0, mn = 1 << 30, mx = 0;
@@ -99,6 +101,7 @@ int main(int argc, char **argv)
                     if (mark_at >= 0) {
                         const long d = found_at - mark_at;
                         sum += d; results++; if (d < mn) mn = d; if (d > mx) mx = d;
+                        if (verbose) printf("  t %.2f s: %ld frames\n", (double)mark_at / rate, d);
                         mark_at = -1;
                     }
                     match = 0;

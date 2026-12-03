@@ -204,9 +204,22 @@ bool IRAM_ATTR tud_audio_rx_packet_isr(uint8_t func_id, const uint8_t *buf, uint
         const uint32_t g = last ? (uint32_t)(t - last) : 0; last = t;
         if (g > s_st.out_gap_max_us && g < 1000000) s_st.out_gap_max_us = g;
     }
-    if (!s_wh_valid || s_wh - S > 96 || S - s_wh > 96) {
-        // First packet, or more than 1 ms off: place the stream on the clock.
-        s_wh = S - n; s_wh_valid = true; s_lvl_f_q8 = 0; s_integ_q8 = 0;
+    // AVB16: re-place at 6 frames off, not 96. The host can fall behind at a
+    // stream start (Linux: up to ~70 frames in the first second); left to the
+    // feedback regulator that took ~1 s to pull back, and meanwhile every
+    // sample sat at a different place on the timeline -- the round-trip
+    // latency varied by up to 90 frames from one start to the next, and
+    // beyond TX_DELAY the talker sent silence. A host that falls behind has
+    // lost those samples anyway; placing the next packet on the clock keeps
+    // the latency fixed. Steady state is within -2..0 (USB16), far inside 6.
+    const int64_t dv = s_wh - (S - (int64_t)(n ? n : nom));       // an empty packet still stands for a nominal slot
+    if (!s_wh_valid || dv > 6 || dv < -6) {
+        // First packet, or off the clock: place the stream on it.
+        // Keep the feedback integral on a re-place: it holds the host's clock
+        // offset (tens of ppm), and starting it from 0 again would let the
+        // level drift straight back out.
+        if (!s_wh_valid) s_integ_q8 = 0;
+        s_wh = S - (int64_t)(n ? n : nom); s_wh_valid = true; s_lvl_f_q8 = 0;
         s_st.play_steps++;
     }
     if (n) {
@@ -260,7 +273,10 @@ int IRAM_ATTR tud_audio_tx_packet_isr(uint8_t func_id, uint8_t *buf, uint16_t ma
     }
     // Frames the clock has moved past the read position.
     int64_t d_q8 = s_q8 - (((int64_t)jb_playout_idx() + g_mclk.latency_frames) << 8);
-    if (d_q8 > ((int64_t)nom + 48) * 256 || d_q8 < ((int64_t)nom - 48) * 256) {
+    // AVB16: 6 frames, not 48: a capture that lags the clock by tens of
+    // frames (a host that skipped IN packets) is samples delivered late, and
+    // catching up at one frame per packet took ~5 ms. Step at once instead.
+    if (d_q8 > ((int64_t)nom + 6) * 256 || d_q8 < ((int64_t)nom - 6) * 256) {
         jb_step_playout((d_q8 >> 8) - (int64_t)nom);
         s_st.steps++;
         d_q8 = (int64_t)nom << 8;
