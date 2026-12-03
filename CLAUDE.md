@@ -137,6 +137,26 @@ drifting as it warms; we follow, phase error 0).
   delete only play.raw / rec.raw inside it) -- the user objected to
   `rm -f $D/*.raw` with a variable path.
 
+## Hive, 32 bit, round-trip latency (2026-12-03, later)
+- Hive shows **Milan 1.2** after two fixes from its log: Identify control
+  value type must be 0x0001 (LINEAR_UINT8; 0x0000 is INT8), and GET_COUNTERS
+  on the ENTITY must not answer NO_SUCH_DESCRIPTOR (IEEE error, which also
+  removes Milan) -> NOT_IMPLEMENTED. Hive logs land in the project dir
+  (`*.log`, ignored by git).
+- USB is **S32_LE** now; both rings hold 32-bit samples; AAF carries all 32
+  bits. 60 s of random 32-bit audio bit-exact through the Auvitran loop.
+- `tools/rtl.c` (gcc ... -lasound): RTL from ONE process, linked streams.
+  Through the Auvitran at 96 kHz: **533 frames = 5.55 ms** device-to-device
+  (stream positions; a DAW adds its buffers). = our presentation offset 2 ms
+  + the Auvitran's 2 ms + our TX_DELAY 0.625 ms + ~0.9 ms USB and the rest.
+  32-frame periods xrun on this PC (no SCHED_FIFO), so 256x2 is the reference.
+- Lowering OUR output offset (console `o`): 1.0 / 0.75 ms stay bit-exact but
+  the Auvitran re-adjusts its own buffer within seconds and the RTL goes back
+  to ~533; at 0.5 ms it jumps ~100 frames every 1.8 s. The remaining
+  reduction is on the Auvitran's side (its presentation time / input buffer),
+  which needs the user. The MU16's quoted 1.8 ms RTL (32-sample buffers)
+  cannot include two Milan hops at 2 ms each.
+
 ## Not yet tested
 1. ~~Transmit on the wire~~ (works, see above). Hive's Milan badge itself.
 2. Hive's view: enumeration, Milan badge, the descriptors (clusters, maps,
