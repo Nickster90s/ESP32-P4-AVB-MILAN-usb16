@@ -305,6 +305,7 @@ static volatile bool s_req_name_pending;
 static volatile bool s_req_unbind_all;
 static volatile int  s_req_bind_in = -1;
 static volatile int  s_req_clock = -1;
+static volatile int32_t s_req_offset_us = -1;   // console: all outputs' presentation offset
 static uint8_t       s_req_bind_tid[8];
 static uint16_t      s_req_bind_uid;
 
@@ -1932,6 +1933,19 @@ void avdecc_poll(void)
         push_unsol(AEM_GET_NAME, DESC_ENTITY, 0, pl_name);
         ESP_LOGI(TAG, "name -> \"%s\"", s_name);
     }
+    if (s_req_offset_us >= 0) {
+        // Console: what a controller's SET_MAX_TRANSIT_TIME does -- stored,
+        // and the controllers are told (a console-only value used to be lost
+        // at the next boot, overridden by whatever was stored).
+        const uint32_t ns = (uint32_t)s_req_offset_us * 1000;
+        s_req_offset_us = -1;
+        if (ns >= AVTP_TX_OFFSET_NS_MIN && ns <= AVTP_TX_OFFSET_NS_MAX) {
+            for (int i = 0; i < AVDECC_N_OUTPUTS; i++) {
+                set_offset(i, ns);
+                push_unsol(AEM_GET_STREAM_INFO, DESC_STREAM_OUTPUT, (uint16_t)i, pl_stream_info);
+            }
+        }
+    }
     if (s_req_clock >= 0) {
         // Console: what a controller's SET_CLOCK_SOURCE does, notification included.
         const int src = s_req_clock;
@@ -2112,6 +2126,7 @@ void avdecc_set_entity_name(const char *name)
 void avdecc_unbind_all(void) { s_req_unbind_all = true; }
 
 void avdecc_set_clock_source(int src) { s_req_clock = src; }
+void avdecc_set_output_offset_us(uint32_t us) { s_req_offset_us = (int32_t)us; }
 
 void avdecc_bind_input(int input, const uint8_t talker_id[8], uint16_t talker_uid)
 {

@@ -123,6 +123,10 @@ void avdecc_bind_input(int input, const uint8_t talker_id[8], uint16_t talker_ui
 // Clock source 0..2, as a controller's SET_CLOCK_SOURCE would (console).
 void avdecc_set_clock_source(int src);
 
+// Presentation offset (max transit time) of every output, as a controller's
+// SET_MAX_TRANSIT_TIME would: stored, controllers notified (console).
+void avdecc_set_output_offset_us(uint32_t us);
+
 // Print the other entities heard on ADP (console).
 void avdecc_print_entities(void);
 

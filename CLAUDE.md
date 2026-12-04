@@ -60,7 +60,7 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
 | `u` | forget all input bindings |
 | `C <0\|1\|2>` | clock source internal / CRF input / input 1-8 — goes through AVDECC: stored, controllers notified |
 | `R <48000\|96000>` | sample rate: stored, reboots |
-| `o <us>` | presentation offset of all outputs — **NOT stored** (a controller's SET_STREAM_INFO / SET_MAX_TRANSIT_TIME is) |
+| `o <us>` | presentation offset of all outputs — stored and controllers notified, as SET_MAX_TRANSIT_TIME (since 2026-12-04) |
 | `l <us>` | extra receive latency on top of the presentation time (default 0, stored) |
 | `T <delay> [lead]` | TX_DELAY / send lead in us (bench; defaults 625 / 250, not stored) |
 | `L <0\|1>` | local loopback: our AAF outputs into our inputs at presentation time, network inputs ignored (device-only RTL) |

@@ -35,7 +35,7 @@ static void help(void)
       "\n"
       "  s            stats summary\n"
       "  l <us>       extra receive latency on top of presentation time, %u..%u us\n"
-      "  o <us>       presentation time offset of all outputs (max transit time)\n"
+      "  o <us>       presentation time offset of all outputs (max transit time; stored, as SET_MAX_TRANSIT_TIME)\n"
       "  y <rx> <tx>  PHY timestamp latency, ns (gPTP link delay correction)\n"
       "  r            re-anchor the playout pointer now\n"
       "  n <name>     entity name\n"
@@ -220,8 +220,8 @@ static void console_task(void *arg)
         }
         case 'u': avdecc_unbind_all(); printf("bindings cleared\n"); break;
         case 'o':
-            if (*arg) for (int i = 0; i < AVTP_TX_N; i++) avtp_tx_set_offset_ns(i, (uint32_t)atoi(arg) * 1000);
-            printf("offset %u us (not stored; set it from the controller to keep it)\n", (unsigned)(avtp_tx_get_offset_ns(0) / 1000));
+            if (*arg) { avdecc_set_output_offset_us((uint32_t)atoi(arg)); vTaskDelay(pdMS_TO_TICKS(50)); }
+            printf("offset %u us (stored, controllers notified)\n", (unsigned)(avtp_tx_get_offset_ns(0) / 1000));
             break;
         case 'y': {
             int rxl = 0, txl = 0;
