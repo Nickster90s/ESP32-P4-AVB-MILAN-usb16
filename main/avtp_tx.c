@@ -246,7 +246,16 @@ static inline uint64_t ts_ns(uint32_t sec, uint32_t sub, uint32_t fs)
 }
 
 // ---------------------------------------------------------------------------
-// The audio task: every 250 us, run the USB pump and send what is due.
+// The audio task: every 125 us send what is due; every second wake (250 us)
+// run the USB pump first.
+//
+// 125 us, NOT 250 (2026-12-04, measured at the AVB DAC8's decoder): a packet
+// becomes due at T + fpp - lead = T - 125 us and was sent at the next 250 us
+// wake, i.e. anywhere from 125 us before T to 125 us after it. That 250 us of
+// spread is what a listener's presentation margin pays for: at a 0.5 ms
+// offset packets reached the DAC8 0.125-0.400 ms before presentation, and it
+// needs 0.25. With a 125 us wake a packet leaves 0-125 us before T.
+#define TX_TICK_US  125
 // ---------------------------------------------------------------------------
 static volatile int64_t s_isr_t;
 static volatile uint32_t s_isr_seq, s_task_seq;
@@ -278,7 +287,7 @@ static void tx_task(void *arg)
 
     const uint32_t fpp_aaf = rate_get()->fpp;
     const uint32_t fpp_crf = rate / (CRF_BASE_HZ / CRF_INTERVAL);       // 96 base samples = 2 ms
-    s_lead_frames = (int32_t)(rate / 4000);                             // 0.25 ms, one wake period
+    s_lead_frames = (int32_t)(rate / 4000);                             // 0.25 ms (two wakes of 125 us)
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         s_task_seq = s_isr_seq;
@@ -291,7 +300,9 @@ static void tx_task(void *arg)
             if (lat > s_st.wake_latency_max_us && lat < 100000) s_st.wake_latency_max_us = lat;
             last = t;
         }
-        audio_out_pump();                       // USB <-> rings, one block; also publishes the fast clock
+        static uint32_t wake;
+        if ((++wake & 1) == 0)                  // every 250 us: the pump keeps its 4000/s rhythm
+            audio_out_pump();                   // USB <-> rings, one block; also publishes the fast clock
         const int64_t delay = tx_delay_frames();
         uint64_t now_u;
         if (!s_have_w || !mclk_now_samples(&now_u)) continue;
@@ -327,7 +338,7 @@ static void tx_task(void *arg)
                 if (!r->on || !r->started) continue;
                 const bool aaf = i < AVTP_TX_N_AAF;
                 const int64_t fpp = aaf ? fpp_aaf : fpp_crf;
-                const uint32_t cap = (uint32_t)((rate / 4000 + fpp - 1) / fpp) + 1;
+                const uint32_t cap = (uint32_t)((rate / (1000000 / TX_TICK_US) + fpp - 1) / fpp) + 1;
                 if (burst[i] >= cap || now + s_lead_frames - (r->next_ts + fpp) < 0) continue;
 
                 uint32_t len;
@@ -409,7 +420,7 @@ esp_err_t avtp_tx_start(void)
     // mutex back -- wake gaps of 0.5-0.9 ms).
     if (xTaskCreatePinnedToCore(tx_task, "avtp_tx", 4096, NULL, AP_PRIO_TX, &s_tx_task, AP_CORE_CONTROL) != pdPASS)
         return ESP_ERR_NO_MEM;
-    // The 250 us tick is a GPTimer of its own, not an esp_timer: the
+    // The 125 us tick is a GPTimer of its own, not an esp_timer: the
     // ISR-dispatch esp_timer lost an alarm outright in 2 of 7 boots (USB16).
     const gptimer_config_t tc = { .clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP,
                                   .resolution_hz = 1000000, .intr_priority = 3 };
@@ -417,7 +428,7 @@ esp_err_t avtp_tx_start(void)
     ESP_ERROR_CHECK(gptimer_new_timer(&tc, &tm));
     const gptimer_event_callbacks_t cb = { .on_alarm = tx_timer_cb };
     ESP_ERROR_CHECK(gptimer_register_event_callbacks(tm, &cb, NULL));
-    const gptimer_alarm_config_t ac = { .alarm_count = 250, .reload_count = 0, .flags.auto_reload_on_alarm = true };
+    const gptimer_alarm_config_t ac = { .alarm_count = TX_TICK_US, .reload_count = 0, .flags.auto_reload_on_alarm = true };
     ESP_ERROR_CHECK(gptimer_set_alarm_action(tm, &ac));
     ESP_ERROR_CHECK(gptimer_enable(tm));
     ESP_LOGI(TAG, "audio task up: %u frames/AAF packet, TX_DELAY %u frames",

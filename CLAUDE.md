@@ -129,7 +129,7 @@ fixes it until the next reboot.
         zero-copy peek: AAF / AM824              at now - extra latency (0)
         placed at round(PT on the timeline)     USB OUT hook: file host frames in
         other L2 ──► gptp (20) / avb queue       the TX ring at the clock's index ─┐
-        IP/ARP ──► net_in (19) ──► lwIP          avtp_tx (24), GPTimer 250 us:      │
+        IP/ARP ──► net_in (19) ──► lwIP          avtp_tx (24), GPTimer 125 us:      │
                                                   USB pump + fast clock + timeline ◄┘
  gptp disciplines the EMAC's PTP clock           then the AAF x2 + CRF packets due
                                                  avb task (6): AVDECC, SRP, MAAP
@@ -298,6 +298,20 @@ duplex: emac_rx ~42 % of core 0, avtp_tx ~37-40 % of core 1, wake gap <= 300 us.
   set on the console: check `s` after every reboot.
 
 ---
+
+## Send tick 125 us (2026-12-04)
+
+The sender wakes every 125 us (GPTimer, `TX_TICK_US`); the USB pump and
+the fast-clock publish still run every second wake (250 us). Why: a packet
+is due at T + fpp - lead = T - 125 us, and with a 250 us wake it left
+anywhere from 125 us before T to 125 us after it -- measured at the AVB DAC8
+(`../esp32p4-avb-rx`, `/api/transit`) as a 275 us wide arrival spread that
+a listener's presentation margin had to absorb. Now packets leave 0-125 us
+before T: spread 125 us. With the DAC8's own fixes, a 0.5 ms presentation
+offset runs clean into it (0.20-0.425 ms before presentation, 494 000
+packets, 0 lost). Cost: avtp_tx 41-43 % of core 1 (was 37-40), wake gap
+max ~170 us, `rescued` 3 at boot and not rising, 0 underruns. The Auvitran's
+glitches at our 0.5 ms (Latency above) predate this; not re-tested.
 
 ## Open work
 1. **Latency**: settle TX_DELAY / lead below 0.625 / 0.25 ms with clean
