@@ -315,8 +315,7 @@ glitches at our 0.5 ms (Latency above) predate this; not re-tested.
 
 ## Open work
 1. **Latency**: settle TX_DELAY / lead below 0.625 / 0.25 ms with clean
-   loopback + network runs; consider a 125 us tick (also gives class A
-   pacing). Then lower the Auvitran's presentation time with the user and
+   loopback + network runs (125 us tick done 2026-12-04). Then lower the Auvitran's presentation time with the user and
    re-measure the loop.
 2. **Measure on macOS** with the user (LiveProfessor, 32-sample buffers) — the
    only fair comparison with the MU16. Windows too.
