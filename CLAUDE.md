@@ -44,6 +44,17 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
 - After changing `sdkconfig.defaults`: `rm sdkconfig`, build, check the value
   in the new `sdkconfig` (Kconfig silently drops out-of-range values).
 - The IDF Python has no numpy: run analysis tools with `/usr/bin/python3`.
+- **Web page and update** (1.1.0, `main/web.c`, from the AoIP USB16):
+  `http://169.254.3.29/` on the bench. Update without USB:
+  `curl -X POST --data-binary @dist/avbusb16/N-Series-AVB16-<v>.fw http://169.254.3.29/api/update`
+  (v1.3 chip: product `avbusb16`, not `v3`). Accepts `avb-usb16` and
+  `aoip-usb16` images signed with the DAC8/USB16 key (`.secrets/`, copied from
+  the AoIP tree); the page's AoIP / AVB choice fetches either from the update
+  server. Trial: confirmed after 60 s AND one `/api/status` request -- poll it
+  after an upload. Tested 2026-12-04: USB flash 1.1.0 -> web to AoIP 1.0.3 ->
+  web to AVB 1.1.0 -> "Go back" to AoIP; a DAC8 image is refused (400).
+  `avtp_tx_get_out_counts` / `audio_out_peek_usb_stats` read without
+  resetting the console's maxima.
 - **One board** (the former USB16 board; its firmware is safe in its own repo).
   Subagents must not flash, build into this tree or open `/dev/ttyACM0`.
 - Git: `origin` = `git@github.com:Nickster90s/ESP32-P4-AVB-MILAN-usb16.git`,

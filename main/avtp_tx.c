@@ -183,6 +183,12 @@ void avtp_tx_set_lead_us(uint32_t us)
 }
 uint32_t avtp_tx_get_lead_us(void) { return (uint32_t)((uint64_t)s_lead_frames * 1000000 / rate_hz()); }
 
+void avtp_tx_get_out_counts(int out, avtp_tx_out_stats_t *c)
+{
+    if (out >= 0 && out < AVTP_TX_N) *c = s_st.out[out];
+    else memset(c, 0, sizeof(*c));
+}
+
 void avtp_tx_get_stats(avtp_tx_stats_t *out)
 {
     *out = s_st;

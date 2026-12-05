@@ -82,6 +82,18 @@ CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 
+# --- Web update (main/web.c) ------------------------------------------------
+# A new image boots once on trial and marks itself valid after 60 s and a
+# visit of the page; if it resets before that, the bootloader boots the
+# previous one again. The AoIP USB16 firmware sets the same.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+
+# --- mDNS (the web page's name) ----------------------------------------------
+CONFIG_MDNS_MAX_SERVICES=8
+CONFIG_MDNS_TASK_AFFINITY_CPU1=y
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+
 # Per-task CPU figures on the console
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

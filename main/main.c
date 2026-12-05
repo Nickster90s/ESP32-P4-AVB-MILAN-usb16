@@ -27,6 +27,8 @@
 #include "maap.h"
 #include "console.h"
 #include "sync_led.h"
+#include "web.h"
+#include "mdns.h"
 
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -122,6 +124,20 @@ static void status_task(void *arg)
     }
 }
 
+// mDNS, only so that the web page can be found without knowing the address:
+// http://n-series-avb16-XXXXXX.local/ (XXXXXX = the end of the MAC).
+static void mdns_up(void)
+{
+    if (mdns_init() != ESP_OK) { ESP_LOGW(TAG, "mDNS did not start"); return; }
+    const uint8_t *m = eth_ts_mac();
+    char host[40];
+    snprintf(host, sizeof(host), "n-series-avb16-%02x%02x%02x", m[3], m[4], m[5]);
+    mdns_hostname_set(host);
+    mdns_instance_name_set(AP_DEFAULT_NAME);
+    mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+    ESP_LOGI(TAG, "web page: http://%s.local/", host);
+}
+
 void app_main(void)
 {
     // FIRST: which rate are we? Everything downstream derives from it.
@@ -133,6 +149,8 @@ void app_main(void)
     // 1. Ethernet
     ESP_ERROR_CHECK(eth_ts_init());
     ESP_ERROR_CHECK(eth_ts_start());
+    eth_ts_mcast_allow(0xE0000001);   // 224.0.0.1   all-hosts / IGMP (web page)
+    eth_ts_mcast_allow(0xE00000FB);   // 224.0.0.251 mDNS
 
     // 2. USB and the rings
     ESP_ERROR_CHECK(audio_out_init());
@@ -149,6 +167,8 @@ void app_main(void)
     ESP_ERROR_CHECK(avb_start());
 
     ESP_ERROR_CHECK(console_start());
+    mdns_up();
+    if (web_start() != ESP_OK) ESP_LOGW(TAG, "web page did not start");
     if (sync_led_start() != ESP_OK) ESP_LOGW(TAG, "sync LED did not start");
     xTaskCreatePinnedToCore(status_task, "status", 4096, NULL, 1, NULL, AP_CORE_CONTROL);
 

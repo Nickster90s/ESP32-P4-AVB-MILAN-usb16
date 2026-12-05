@@ -43,5 +43,6 @@ typedef struct {
     uint32_t tick_max_frames;              // largest block moved since last call
 } audio_usb_stats_t;
 void audio_out_get_usb_stats(audio_usb_stats_t *out);
+void audio_out_peek_usb_stats(audio_usb_stats_t *out);   // the same, resets nothing (web page)
 
 #endif // AUDIO_OUT_H

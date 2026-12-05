@@ -52,6 +52,12 @@ void audio_out_take_peaks(uint32_t *out)
     for (int c = 0; c < AP_NCH; c++) { out[c] = s_peak[c] << 8; s_peak[c] = 0; }
 }
 
+void audio_out_peek_usb_stats(audio_usb_stats_t *out)
+{
+    *out = s_st;
+    out->cap_on = s_cap_on; out->play_on = s_play_on;
+}
+
 void audio_out_get_usb_stats(audio_usb_stats_t *out)
 {
     s_st.cap_on = s_cap_on; s_st.play_on = s_play_on;
