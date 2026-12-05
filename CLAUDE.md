@@ -55,6 +55,12 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
   web to AVB 1.1.0 -> "Go back" to AoIP; a DAC8 image is refused (400).
   `avtp_tx_get_out_counts` / `audio_out_peek_usb_stats` read without
   resetting the console's maxima.
+- Page: `http://n-series-usb16-e41d02.local/` (1.2.2+; was `n-series-avb16-...`).
+  mDNS host name fixed per board, the same under AoIP and AVB (2026-12-05):
+  `n-series-usb16-xxxxxx.local` / `n-series-dac8-xxxxxx.local` (the MAC's last
+  three bytes); it does not follow a rename. In the AoIP firmwares the device
+  name is the services' instance name (what Dante Controller shows) -- a
+  Prodigy's host is `DANTE-IO-xxxxxx.local` too -- and `_http` is advertised.
 - **USB network adapter** (1.2.0, `main/usbnic.c`): CDC-NCM function next
   to UAC2 (interfaces 3+4, EPs 0x83 notif / 0x03 / 0x84, PID 0x4017; 0x4016
   without it). Passes AVDECC (untagged AVTP 0xFA-0xFC) and ARP/IPv4 that is
