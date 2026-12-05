@@ -72,6 +72,9 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
   resolve` for `.local`. Tested 2026-12-05: Hive sees and controls every
   entity, both web pages, a 769 KB firmware update over it (11 s), audio
   untouched (0 underruns).
+  1.2.1: the rings are created in `usbnic_init()` (before USB starts) -- the
+  AoIP port, whose `usbnic_start()` runs after the IP address, asserted in
+  xRingbufferSend on a frame the computer sent before the rings existed.
 - **EMAC address filters** (1.2.0): 8 entries, no hash filter. 1.1.0 used
   all 8 with one bound stream (224.0.0.1 and mDNS twice from lwIP's join) --
   a second bound stream would not have been received. Now two GROUP entries

@@ -186,7 +186,7 @@ bool tud_network_recv_cb(const uint8_t *src, uint16_t size)
         memcpy(s_st.last_refused, src, size < 16 ? size : 16);
         s_st.last_refused_len = size;
     }
-    else if (xRingbufferSend(s_from_host, src, size, 0) != pdTRUE) s_st.dropped++;
+    else if (!s_from_host || xRingbufferSend(s_from_host, src, size, 0) != pdTRUE) s_st.dropped++;
     usbd_defer_func(recv_renew, NULL, false);
     return true;
 }
@@ -256,6 +256,15 @@ void usbnic_init(void)
     s_host_mac[0] |= 0x02;                        // locally administered: ours, for the computer
     memcpy(tud_network_mac_address, s_host_mac, 6);
     usb_desc_set_nic(s_on, s_host_mac);
+    // The rings now, before USB starts: the computer sends (mDNS, IPv6, ...)
+    // as soon as it has enumerated, long before usbnic_start() -- on the AoIP
+    // USB16 that is after the IP address. A frame into a ring that did not
+    // exist yet asserted (1.1.0 first boot, 2026-12-05; the trial rolled
+    // back). Until the task runs, frames from the computer just wait here.
+    if (s_on) {
+        s_to_host   = xRingbufferCreate(NIC_RING_BYTES, RINGBUF_TYPE_NOSPLIT);
+        s_from_host = xRingbufferCreate(NIC_RING_BYTES, RINGBUF_TYPE_NOSPLIT);
+    }
     ESP_LOGI(TAG, "USB network adapter %s (computer %02x:%02x:%02x:%02x:%02x:%02x)", s_on ? "on" : "off",
              s_host_mac[0], s_host_mac[1], s_host_mac[2], s_host_mac[3], s_host_mac[4], s_host_mac[5]);
 }
@@ -263,8 +272,6 @@ void usbnic_init(void)
 esp_err_t usbnic_start(void)
 {
     if (!s_on) return ESP_OK;
-    s_to_host   = xRingbufferCreate(NIC_RING_BYTES, RINGBUF_TYPE_NOSPLIT);
-    s_from_host = xRingbufferCreate(NIC_RING_BYTES, RINGBUF_TYPE_NOSPLIT);
     if (!s_to_host || !s_from_host) return ESP_ERR_NO_MEM;
     eth_ts_mac_filter_add(s_host_mac);           // AECP answers to the controller, IP to the computer
     eth_ts_register_ip_tap(ip_from_wire);
