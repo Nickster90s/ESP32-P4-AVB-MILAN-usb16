@@ -35,6 +35,35 @@ has been opened once; a reset before that boots the previous one again.
 Releases: `echo x.y.z > version.txt && tools/release.sh "notes"` (needs the
 DAC8/USB16 signing key in `.secrets/fw-sign-key.pem`, not in git).
 
+**USB network adapter** (since 1.2.0, on by default; switch on the web page,
+which restarts the device): next to the sound card the computer gets a network
+adapter (CDC-NCM, the operating system's own driver), so a controller such as
+Hive and the web pages work through the USB cable alone, like the MU16's
+built-in adapter. It carries only:
+
+- AVDECC (ADP, AECP, ACMP) -- this device's own entity included;
+- ARP and IPv4 that is unicast, broadcast or mDNS -- the web pages of this
+  device (also its firmware update) and of the others, `.local` names.
+
+No audio streams, gPTP, SRP, other multicast or IPv6, and at most 10 Mbit/s
+each way: the audio network never sees the computer's own traffic. The
+computer's address on it is this device's MAC with the locally administered
+bit set (`ea:...` for `e8:...`). With the adapter on, the USB product id is
+0x4017 (0x4016 without). Linux names the interface `enx<mac>`; a fixed name:
+
+```
+# /etc/systemd/network/10-avb16.link
+[Match]
+MACAddress=ea:f6:0a:e4:1d:02
+[Link]
+Name=avb16-usb
+```
+
+Hive on Linux shows interface names only. A Flatpak browser resolves `.local`
+through systemd-resolved: `MulticastDNS=resolve` in resolved and
+`nmcli connection modify <conn> connection.mdns resolve` on the adapter's
+connection.
+
 Derived from `../esp32p4-aoip-usb16` (USB side, Ethernet tuning, audio task)
 and `../esp32p4-avb-rx` (gPTP, SRP, AVDECC). Not affiliated with Avnu,
 Audinate or the makers of the equipment named here.

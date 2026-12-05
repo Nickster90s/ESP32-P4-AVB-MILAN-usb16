@@ -19,6 +19,7 @@ idf_component_register(
         "console.c"
         "sync_led.c"
         "web.c"
+        "usbnic.c"
     INCLUDE_DIRS "."
     EMBED_TXTFILES "web_page.html" "fw_sign_pub.pem"
     LDFRAGMENTS "linker.lf"
@@ -26,7 +27,7 @@ idf_component_register(
         esp_eth esp_netif esp_timer esp_driver_gpio esp_driver_gptimer
         lwip nvs_flash esp_hw_support driver console vfs esp_mm
         usb espressif__tinyusb
-        mdns esp_http_server app_update esp_app_format bootloader_support mbedtls
+        spi_flash mdns esp_http_server app_update esp_app_format bootloader_support mbedtls
 )
 
 # Sample rate.

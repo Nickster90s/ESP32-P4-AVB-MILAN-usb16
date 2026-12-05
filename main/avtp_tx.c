@@ -413,6 +413,47 @@ static void tx_task(void *arg)
     }
 }
 
+// STALL WATCH. 2026-12-05, AVB16 1.1.1 (first boot after a web update): the
+// audio task stopped ~13 s after boot and never ran again -- the tick kept
+// "rescuing" it 8000 times a second, core 1 sat idle, nothing was sent. The
+// task shares the Ethernet driver's transmit mutex with lwIP (web page,
+// mDNS). This says what it waits on, and reboots: audio is gone anyway, and
+// a reboot brings it back in ~10 s. The count survives the reboot.
+static RTC_NOINIT_ATTR uint32_t s_stall_magic, s_stall_reboots;
+uint32_t avtp_tx_stall_reboots(void) { return s_stall_magic == 0x5354414cu ? s_stall_reboots : 0; }
+
+static const char *state_name(eTaskState s)
+{
+    static const char *n[] = { "running", "ready", "blocked", "suspended", "deleted", "invalid" };
+    return (unsigned)s < 6 ? n[s] : "?";
+}
+
+static void stall_task(void *arg)
+{
+    (void)arg;
+    if (s_stall_magic != 0x5354414cu) { s_stall_magic = 0x5354414cu; s_stall_reboots = 0; }
+    bool told = false;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        const uint32_t behind = s_isr_seq - s_task_seq;      // ticks the task has not answered
+        if (behind < 4000) { told = false; continue; }        // < 0.5 s
+        if (!told || behind >= 16000) {
+            TaskHandle_t h = (TaskHandle_t)eth_ts_tx_holder();
+            ESP_LOGE(TAG, "AUDIO TASK STALLED %u ms: %s, prio %u (own 24) | tx mutex held by %s%s%s prio %u",
+                     (unsigned)(behind / 8), state_name(eTaskGetState(s_tx_task)),
+                     (unsigned)uxTaskPriorityGet(s_tx_task),
+                     h ? pcTaskGetName(h) : "nobody", h ? ", " : "", h ? state_name(eTaskGetState(h)) : "",
+                     h ? (unsigned)uxTaskPriorityGet(h) : 0u);
+            told = true;
+        }
+        if (behind >= 16000) {                                // 2 s
+            s_stall_reboots++;
+            ESP_LOGE(TAG, "audio task stalled 2 s -- reboot (#%u)", (unsigned)s_stall_reboots);
+            eth_ts_reboot();
+        }
+    }
+}
+
 esp_err_t avtp_tx_start(void)
 {
     s_ring = heap_caps_calloc(TXR_FRAMES, FRAME_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -437,6 +478,7 @@ esp_err_t avtp_tx_start(void)
     const gptimer_alarm_config_t ac = { .alarm_count = TX_TICK_US, .reload_count = 0, .flags.auto_reload_on_alarm = true };
     ESP_ERROR_CHECK(gptimer_set_alarm_action(tm, &ac));
     ESP_ERROR_CHECK(gptimer_enable(tm));
+    xTaskCreatePinnedToCore(stall_task, "tx_stall", 3072, NULL, 2, NULL, AP_CORE_AUDIO);
     ESP_LOGI(TAG, "audio task up: %u frames/AAF packet, TX_DELAY %u frames",
              (unsigned)rate_get()->fpp, (unsigned)tx_delay_frames());
     return gptimer_start(tm);

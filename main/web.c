@@ -21,6 +21,7 @@
 #include "avtp_rx.h"
 #include "avtp_tx.h"
 #include "audio_out.h"
+#include "usbnic.h"
 #include "eth_ts.h"
 
 #include <string.h>
@@ -144,6 +145,10 @@ static esp_err_t status_get(httpd_req_t *req)
     jb_stats_t jb; jb_get_stats(&jb);
     avdecc_stats_t as; avdecc_get_stats(&as);
     audio_usb_stats_t us; audio_out_peek_usb_stats(&us);
+    usbnic_stats_t nic; usbnic_get_stats(&nic);
+    char lr[48] = "";
+    for (int i = 0; i < 16 && i < nic.last_refused_len; i++) snprintf(lr + 3 * i, 4, "%02x ", nic.last_refused[i]);
+    snprintf(lr + 3 * (nic.last_refused_len < 16 ? nic.last_refused_len : 16), 8, "/%u", nic.last_refused_len);
 
     char *buf = malloc(3072);
     if (!buf) return httpd_resp_send_500(req);
@@ -159,7 +164,8 @@ static esp_err_t status_get(httpd_req_t *req)
         "\"ptp_locked\":%d,\"ptp_offset_ns\":%lld,\"ptp_lock_losses\":%u,\"ptp_path_ns\":%lld,\"ptp_as_capable\":%d,"
         "\"usb\":{\"mounted\":%d,\"high_speed\":%d,\"play_on\":%d,\"cap_on\":%d,\"play_underruns\":%u,\"cap_overruns\":%u},"
         "\"clock_source\":%u,\"clock_locked\":%d,\"timeline_ppb\":%d,"
-        "\"rx_late\":%u,\"rx_part_late_frames\":%u,\"heap\":%u,\"identify\":%d,\"inputs\":[",
+        "\"rx_late\":%u,\"rx_part_late_frames\":%u,\"heap\":%u,\"identify\":%d,\"audio_stall_reboots\":%u,"
+        "\"usbnic\":{\"on\":%d,\"next\":%d,\"up\":%d,\"to_host\":%u,\"from_host\":%u,\"refused\":%u,\"dropped\":%u,\"last_refused\":\"%s\"},\"inputs\":[",
         name, m[0], m[1], m[2], m[3], m[4], m[5], IP2STR(&ip.ip),
         app->version, app->date, app->time, sha, app->idf_ver,
         run ? run->label : "?", s_other_version, AP_UPDATE_URL, (int)s_updating,
@@ -170,7 +176,10 @@ static esp_err_t status_get(httpd_req_t *req)
         (unsigned)us.play_underruns, (unsigned)us.cap_overruns,
         (unsigned)as.clock_source, (int)as.clock_locked, (int)mclk_timeline_ppb(),
         (unsigned)jb.pkt_late, (unsigned)jb.frames_part_late,
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (int)as.identify);
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (int)as.identify,
+        (unsigned)avtp_tx_stall_reboots(),
+        (int)nic.on, (int)usbnic_setting(), (int)nic.up, (unsigned)nic.to_host, (unsigned)nic.from_host,
+        (unsigned)nic.refused, (unsigned)nic.dropped, lr);
     for (int i = 0; i < AVTP_RX_N && o < 2700; i++) {
         if (i) buf[o++] = ',';
         o += in_json(buf + o, 3072 - o, i);
@@ -197,6 +206,31 @@ static esp_err_t volume_post(httpd_req_t *req)
         ESP_LOGI(TAG, "capture %s", jb_get_mute() ? "muted" : "unmuted");
     }
     return status_get(req);
+}
+
+// ---------------------------------------------------------------------------
+// USB network adapter on/off: stored, then a restart (the USB descriptor
+// changes, the computer sees a new device).
+
+static void restart_task(void *arg);
+
+static esp_err_t usbnic_post(httpd_req_t *req)
+{
+    char q[32], v[8];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK ||
+        httpd_query_key_value(q, "on", v, sizeof(v)) != ESP_OK) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "on=0 or on=1");
+    }
+    const bool on = v[0] == '1';
+    if (usbnic_set_setting(on) != ESP_OK) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "could not store the setting");
+    }
+    ESP_LOGW(TAG, "USB network adapter %s: restarting", on ? "on" : "off");
+    httpd_resp_sendstr(req, "ok, restarting");
+    xTaskCreatePinnedToCore(restart_task, "restart", 2048, NULL, AP_PRIO_CONTROL, NULL, AP_CORE_CONTROL);
+    return ESP_OK;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +398,10 @@ static void confirm_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(60000));
         const uint32_t hits = s_status_hits;
         while (s_status_hits == hits) vTaskDelay(pdMS_TO_TICKS(1000));
+        // Confirming erases a flash sector, which stalls the USB interrupt
+        // for ~13 ms. The USB driver recovers from that since 2026-12-05
+        // (components/espressif__tinyusb dcd_dwc2.c: RX FIFO flush after a
+        // run of dropped isochronous packets); before, playback died here.
         esp_ota_mark_app_valid_cancel_rollback();
         ESP_LOGW(TAG, "new firmware confirmed");
     }
@@ -390,6 +428,7 @@ esp_err_t web_start(void)
         { .uri = "/api/volume",   .method = HTTP_POST, .handler = volume_post },
         { .uri = "/api/update",   .method = HTTP_POST, .handler = update_post },
         { .uri = "/api/previous", .method = HTTP_POST, .handler = previous_post },
+        { .uri = "/api/usbnic",   .method = HTTP_POST, .handler = usbnic_post },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
         httpd_register_uri_handler(h, &uris[i]);

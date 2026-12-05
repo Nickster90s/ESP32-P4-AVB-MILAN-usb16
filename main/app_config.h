@@ -168,6 +168,7 @@
 #define AP_PRIO_NET_IN      19      // hands IP frames to lwIP for emac_rx (core 0), just above tcpip
 #define AP_PRIO_AVB         6       // AVB control task (AVDECC, SRP, MAAP), core 1
 #define AP_PRIO_CONTROL     5
+#define AP_PRIO_USBNIC      5       // USB network adapter (usbnic.c), core 1
 
 
 // ---------------------------------------------------------------------------

@@ -73,7 +73,8 @@ void avtp_tx_set_offset_ns(int out, uint32_t ns);
 uint32_t avtp_tx_get_offset_ns(int out);
 
 void avtp_tx_get_stats(avtp_tx_stats_t *out);     // resets the *_max fields
-void avtp_tx_get_out_counts(int out, avtp_tx_out_stats_t *c);   // one output's counters, resets nothing (web page)
+void avtp_tx_get_out_counts(int out, avtp_tx_out_stats_t *c);
+uint32_t avtp_tx_stall_reboots(void);   // audio task found stalled -> reboot, across reboots   // one output's counters, resets nothing (web page)
 
 // Peak per transmit channel (what the host plays) since the last call, 24-bit.
 void avtp_tx_take_peaks(uint32_t out[AP_NTX]);

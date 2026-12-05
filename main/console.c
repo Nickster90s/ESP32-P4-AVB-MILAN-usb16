@@ -23,6 +23,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_flash.h"
+#include "esp_timer.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -47,6 +49,8 @@ static void help(void)
       "  E            restart the EMAC (as the RX watchdog does)\n"
       "  m [0|1]      mute the capture (USB in) side\n"
       "  b            reboot\n"
+      "  U            USB: OUT completions, RX FIFO flushes, DWC2 endpoint registers\n"
+      "  F            erase a spare flash sector (0xF00000) and show the USB before/after\n"
       "  C <n>        clock source: 0 internal (gPTP), 1 CRF input, 2 input 1-8 (as the controller would)\n"
       "  R <hz>       sample rate (48000 / 96000), stored, then reboot\n"
       "  ?            this help\n\n",
@@ -75,6 +79,15 @@ static void health(void)
            rx ? states[ts < 6 ? ts : 5] : "not found",
            rx ? (unsigned)uxTaskGetStackHighWaterMark(rx) : 0,
            (unsigned)eth_ts_rx_kicks(), (unsigned)eth_ts_rx_restarts(), (unsigned)eth_ts_phy_resets());
+}
+
+static void usb_dump(void)
+{
+    extern volatile uint32_t g_ns_out_ok, g_ns_out_zero, g_ns_out_fail;
+    extern void dcd_dwc2_dump(uint8_t rhport);
+    printf("  usb out completions: ok %lu  zero %lu  failed %lu\n",
+           (unsigned long)g_ns_out_ok, (unsigned long)g_ns_out_zero, (unsigned long)g_ns_out_fail);
+    dcd_dwc2_dump(1);
 }
 
 static void stats(void)
@@ -187,6 +200,16 @@ static void console_task(void *arg)
 
         switch (cmd) {
         case 's': stats(); break;
+        case 'U': usb_dump(); break;
+        case 'F': {                                  // F: erase a spare flash sector (0xF00000) -- the USB-vs-flash test
+            const int64_t t0 = esp_timer_get_time();
+            esp_err_t e = esp_flash_erase_region(NULL, 0xF00000, 4096);
+            printf("flash erase 4 KiB at 0xF00000: %s, %lld us\n", esp_err_to_name(e), (long long)(esp_timer_get_time() - t0));
+            usb_dump();
+            vTaskDelay(pdMS_TO_TICKS(500));
+            usb_dump();
+            break;
+        }
         case '?': help(); break;
         case 'l':
             if (*arg) mclk_set_latency_us((uint32_t)atoi(arg));

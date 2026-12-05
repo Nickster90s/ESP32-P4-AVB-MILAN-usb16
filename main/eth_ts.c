@@ -1,4 +1,5 @@
 #include "eth_ts.h"
+#include "hal/emac_ll.h"
 #include "esp_timer.h"
 #include "app_config.h"
 #include "avb_util.h"
@@ -105,6 +106,19 @@ static bool aaf_peek(const uint8_t *frame, uint32_t len)
 typedef struct { uint8_t *buf; uint32_t len; } net_in_t;
 static QueueHandle_t s_net_in_q;
 static uint32_t s_net_in_dropped, s_net_in_max_us;
+static bool (*s_ip_tap)(const uint8_t *f, uint32_t len);
+void eth_ts_register_ip_tap(bool (*tap)(const uint8_t *f, uint32_t len)) { s_ip_tap = tap; }
+
+// A frame for lwIP from elsewhere than the wire (the USB network adapter).
+bool eth_ts_stack_inject(const uint8_t *f, uint32_t len)
+{
+    uint8_t *b = malloc(len);
+    if (!b) return false;
+    memcpy(b, f, len);
+    const net_in_t m = { b, len };
+    if (xQueueSend(s_net_in_q, &m, 0) != pdTRUE) { free(b); s_net_in_dropped++; return false; }
+    return true;
+}
 
 // Frames by kind (console 's'): IPv4, ARP, VLAN-tagged, other non-IP, AAF by peek.
 uint32_t g_rx_kind[5];
@@ -131,6 +145,9 @@ static esp_err_t stack_input_info(esp_eth_handle_t eth, uint8_t *buffer,
             if (s_l2_cb(buffer, length, pts)) { free(buffer); return ESP_OK; }
         }
     }
+    // The USB network adapter's computer: its copy of ARP / IPv4 it should
+    // see; true = addressed to it alone, not to lwIP.
+    if (s_ip_tap && length >= 14 && s_ip_tap(buffer, length)) { free(buffer); return ESP_OK; }
     // NOT esp_netif_receive() FROM HERE. That allocates a pbuf under lwIP's
     // pool mutex, shared with every socket user; a priority-5 holder on core 1
     // blocked this task until it got to run (USB16, 2026-12-02: audio frames
@@ -574,6 +591,8 @@ void      esp_eth_transmit_end(esp_eth_handle_t hdl);
 esp_err_t eth_ts_raw_tx_begin(void) { return esp_eth_transmit_begin(s_eth); }
 esp_err_t eth_ts_raw_tx_locked(const void *frame, uint32_t len) { return esp_eth_transmit_locked(s_eth, (void *)frame, len); }
 void      eth_ts_raw_tx_end(void) { esp_eth_transmit_end(s_eth); }
+TaskHandle_t esp_eth_transmit_holder(esp_eth_handle_t hdl);
+void *eth_ts_tx_holder(void) { return esp_eth_transmit_holder(s_eth); }
 esp_netif_t *eth_ts_netif(void) { return s_netif; }
 void eth_ts_register_l2_cb(eth_ts_l2_cb_t cb) { s_l2_cb = cb; }
 void eth_ts_register_aaf_cb(eth_ts_aaf_cb_t cb) { s_aaf_cb = cb; g_emac_rx_peek_cb = aaf_peek; }
@@ -677,9 +696,11 @@ int64_t eth_ts_now_ns(void)
     return eth_ts_to_ns(&t);
 }
 
-// The EMAC's perfect destination filters (8 on this MAC). AVB needs the
-// nearest-bridge group (gPTP, MSRP), MVRP, AVDECC, MAAP and one per received
-// stream (2 AAF + CRF): 7.
+// The EMAC's destination filters (8 on this MAC, no hash filter). In use
+// (1.2.0): two GROUP entries (main.c: 224.0.0.x and 91:e0:f0:00:xx:xx, which
+// covers MAAP and every received stream), nearest-bridge (gPTP, MSRP), MVRP,
+// AVDECC and the USB network adapter's computer: 6. An address a group
+// covers takes no entry (components/esp_eth patch).
 esp_err_t eth_ts_mac_filter_add(const uint8_t mac[6])
 {
     uint8_t m[6]; memcpy(m, mac, 6);
@@ -695,6 +716,22 @@ esp_err_t eth_ts_mac_filter_del(const uint8_t mac[6])
     esp_err_t err = esp_eth_ioctl(s_eth, ETH_CMD_DEL_MAC_FILTER, m);
     ESP_LOGI(TAG, "mac filter -= %02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
     return err;
+}
+
+// A GROUP entry: one of the 8, with the bytes in `mask` (bit n = byte n)
+// not compared. Addresses it covers then take no entry of their own
+// (components/esp_eth patch). Call before anything joins those addresses.
+esp_err_t eth_ts_mac_group_add(const uint8_t mac[6], uint8_t mask)
+{
+    for (uint8_t i = 1; i <= EMAC_LL_MAX_MAC_ADDR_NUM; i++) {
+        if (emac_ll_get_addr_filter(&EMAC_MAC, i, NULL, NULL, NULL)) continue;
+        emac_ll_add_addr_filter(&EMAC_MAC, i, mac, mask, false);
+        ESP_LOGI(TAG, "mac filter += %02x:%02x:%02x:%02x:%02x:%02x mask %02x (group)",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], mask);
+        return ESP_OK;
+    }
+    ESP_LOGE(TAG, "mac group filter: table full");
+    return ESP_FAIL;
 }
 
 // ---------------------------------------------------------------------------
@@ -725,7 +762,6 @@ esp_err_t eth_ts_mcast_allow(uint32_t group_ip)
 // DMA directions, wait until neither is mid-transfer, then reset the whole
 // system, bus included (rst:0x3), as a watchdog would.
 // ---------------------------------------------------------------------------
-#include "hal/emac_ll.h"
 #include "esp_rom_sys.h"
 #include "esp_rom_uart.h"
 void eth_ts_reboot(void)

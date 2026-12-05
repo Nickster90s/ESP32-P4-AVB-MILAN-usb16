@@ -1,4 +1,5 @@
 #include "avb.h"
+#include "usbnic.h"
 #include "app_config.h"
 #include "avb_util.h"
 #include "eth_ts.h"
@@ -47,6 +48,15 @@ static void to_control(const uint8_t *frame, uint32_t hdr, uint32_t len, uint16_
     if (xQueueSend(s_ctl_q, &it, 0) != pdTRUE) s_rx.control_dropped++;
 }
 
+void avb_inject_control(const uint8_t *frame, uint32_t len)
+{
+    static ctl_item_t it;          // usbnic task only
+    if (!s_ctl_q || len < 15 || len > sizeof(it.frame)) return;
+    memcpy(it.frame, frame, len);
+    it.len = (uint16_t)len;
+    if (xQueueSend(s_ctl_q, &it, 0) != pdTRUE) s_rx.control_dropped++;
+}
+
 static bool l2_dispatch(const uint8_t *f, uint32_t len, const eth_ts_time_t *ts)
 {
     if (len < 14) return false;
@@ -83,7 +93,10 @@ static bool l2_dispatch(const uint8_t *f, uint32_t len, const eth_ts_time_t *ts)
         case AVTP_SUBTYPE_AECP:
         case AVTP_SUBTYPE_ACMP:
             s_rx.control++;
-            to_control(f, hdr, len, et);
+            // The controller on the USB network adapter: its copy, and an
+            // answer addressed to it is not ours to read.
+            if (hdr == 14) usbnic_from_wire(f, len);
+            if (!usbnic_is_host(f)) to_control(f, hdr, len, et);
             break;
         case AVTP_SUBTYPE_MAAP:
             s_rx.maap++;
@@ -183,12 +196,11 @@ esp_err_t avb_start(void)
     ESP_ERROR_CHECK(avdecc_init(mac, on_bind, on_unbind));
     maap_init(mac, AVTP_TX_N, on_maap);
 
-    // 4 of the EMAC's 8 perfect filters; each received stream takes one more.
-    static const uint8_t MAC_MAAP[6] = { 0x91, 0xE0, 0xF0, 0x00, 0xFF, 0x00 };
+    // 3 of the EMAC's 8 address filters. MAAP's address and every received
+    // stream's are in the 91:e0:f0:00:xx:xx group entry (main.c).
     eth_ts_mac_filter_add(MAC_NEAREST_BRIDGE);   // gPTP, MSRP
     eth_ts_mac_filter_add(MAC_MVRP);
     eth_ts_mac_filter_add(MAC_AVDECC);
-    eth_ts_mac_filter_add(MAC_MAAP);
 
     s_ctl_q = xQueueCreate(16, sizeof(ctl_item_t));
     if (!s_ctl_q) return ESP_ERR_NO_MEM;

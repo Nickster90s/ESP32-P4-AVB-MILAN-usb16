@@ -24,6 +24,9 @@ typedef struct {
 } avb_rx_stats_t;
 
 esp_err_t avb_start(void);
+// An untagged AVDECC/MAAP/SRP frame from elsewhere than the wire (the USB
+// network adapter): into the control queue as if received. One caller task.
+void avb_inject_control(const uint8_t *frame, uint32_t len);
 void avb_get_rx_stats(avb_rx_stats_t *out);
 
 #endif // AVB_H

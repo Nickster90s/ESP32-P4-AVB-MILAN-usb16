@@ -11,6 +11,7 @@
 // Everything here runs on the AVB control task (core 1). No locking.
 
 #include "avdecc.h"
+#include "usbnic.h"
 #include "app_config.h"
 #include "avb_util.h"
 #include "eth_ts.h"
@@ -408,6 +409,7 @@ static void send_frame(uint32_t len)
 {
     if (len < 60) { memset(s_tx + len, 0, 60 - len); len = 60; }
     eth_ts_send_raw(s_tx, len, NULL);
+    usbnic_from_local(s_tx, len);      // the controller on the USB network adapter
 }
 
 static uint8_t *eth_hdr(const uint8_t *dst)

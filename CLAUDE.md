@@ -44,7 +44,7 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
 - After changing `sdkconfig.defaults`: `rm sdkconfig`, build, check the value
   in the new `sdkconfig` (Kconfig silently drops out-of-range values).
 - The IDF Python has no numpy: run analysis tools with `/usr/bin/python3`.
-- **Web page and update** (1.1.0, `main/web.c`, from the AoIP USB16):
+- **Web page and update** (since 1.1.0, `main/web.c`, from the AoIP USB16):
   `http://169.254.3.29/` on the bench. Update without USB:
   `curl -X POST --data-binary @dist/avbusb16/N-Series-AVB16-<v>.fw http://169.254.3.29/api/update`
   (v1.3 chip: product `avbusb16`, not `v3`). Accepts `avb-usb16` and
@@ -55,6 +55,29 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
   web to AVB 1.1.0 -> "Go back" to AoIP; a DAC8 image is refused (400).
   `avtp_tx_get_out_counts` / `audio_out_peek_usb_stats` read without
   resetting the console's maxima.
+- **USB network adapter** (1.2.0, `main/usbnic.c`): CDC-NCM function next
+  to UAC2 (interfaces 3+4, EPs 0x83 notif / 0x03 / 0x84, PID 0x4017; 0x4016
+  without it). Passes AVDECC (untagged AVTP 0xFA-0xFC) and ARP/IPv4 that is
+  unicast, broadcast or 224.0.0.251; refuses the rest (`refused`, and the
+  first bytes of the last one in `/api/status`). Hairpin: frames for us go to
+  the AVB control queue (`avb_inject_control`) or lwIP (`eth_ts_stack_inject`);
+  ours go to the computer from `avdecc.c send_frame` and from a tap on lwIP's
+  transmit (`esp_eth_netif_glue.c` patch); wire frames from `avb.c
+  l2_dispatch` (AVDECC) and the ARP/IPv4 tap in `eth_ts.c`. Two 6 KiB ring
+  buffers (queues of 1.5 KiB frames cost 40 KB of heap), 10 Mbit/s token
+  bucket each way. TinyUSB's NCM state is touched only in the USB task
+  (`usbd_defer_func`). Setting: NVS `usbnic/on` (default 1), web button.
+  Bench PC: interface renamed `avb16-usb` (systemd .link), Hive on it;
+  Flatpak Chrome needed `MulticastDNS=resolve` + NM `connection.mdns
+  resolve` for `.local`. Tested 2026-12-05: Hive sees and controls every
+  entity, both web pages, a 769 KB firmware update over it (11 s), audio
+  untouched (0 underruns).
+- **EMAC address filters** (1.2.0): 8 entries, no hash filter. 1.1.0 used
+  all 8 with one bound stream (224.0.0.1 and mDNS twice from lwIP's join) --
+  a second bound stream would not have been received. Now two GROUP entries
+  (`eth_ts_mac_group_add`, masked bytes): 01:00:5e:00:00:xx and
+  91:e0:f0:00:xx:xx (MAAP + all streams); the esp_eth patch skips addresses a
+  group covers. In use: 6 of 8.
 - **One board** (the former USB16 board; its firmware is safe in its own repo).
   Subagents must not flash, build into this tree or open `/dev/ttyACM0`.
 - Git: `origin` = `git@github.com:Nickster90s/ESP32-P4-AVB-MILAN-usb16.git`,
@@ -83,7 +106,7 @@ python3 tools/monitor.py --seconds 30 --send s     # console 115200, never reset
 `rate/hz` sample rate · `latency/us` extra receive latency (set `l 0` if a
 USB16 value of 500 is still there) · `avdecc/`: `name`, `group`, `b0..b2`
 input bindings, `o0..o2` output offsets, `clk` clock source, `suid` system
-unique ID. **On the bench board `o0/o1` = 500 us** (set over AVDECC, probably
+unique ID · `usbnic/on` USB network adapter (default 1). **On the bench board `o0/o1` = 500 us** (set over AVDECC, probably
 from Hive) — with the Auvitran that value glitches (see Latency); `o 2000`
 fixes it until the next reboot.
 
@@ -211,7 +234,7 @@ fixes it until the next reboot.
 | Receive ring / TX ring | 2048 / 1024 frames, 32-bit samples (128 + 64 KiB internal RAM) | `AP_RING_FRAMES`, `TXR_FRAMES` |
 | USB packet | 16 ch x 4 B x 12 (+1) frames = 832 B max per microframe | `audio_format.h` |
 | Priorities | avtp_tx 24 (core 1) > emac_rx 23 > gptp 20 > net_in 19 (core 0); avb 6, console 4 (core 1) | `app_config.h` |
-| EMAC perfect filters | 8: nearest-bridge, MVRP, AVDECC, MAAP + one per received stream DA | `avb.c` |
+| EMAC address filters | 6 of 8: groups 224.0.0.x and 91:e0:f0:00:xx:xx (MAAP, streams), nearest-bridge, MVRP, AVDECC, the USB adapter's computer | `main.c`, `avb.c`, `usbnic.c` |
 | Internal heap free | ~132 KB (min seen 71 KB) | status line |
 
 ---
@@ -287,6 +310,26 @@ duplex: emac_rx ~42 % of core 0, avtp_tx ~37-40 % of core 1, wake gap <= 300 us.
   check every exit of the code that counts.
 
 ### Learned here
+- **A flash erase while the host streams killed USB playback** (until
+  2026-12-05): the erase (~13 ms for 4 KiB) keeps the USB interrupt off; the
+  RX FIFO is then left without room for one isochronous packet
+  (GINTSTS.ISOODRP), every later OUT packet is dropped (PTI reports it as a
+  failed transfer) and control transfers time out a minute later -- the host
+  loses the device. It struck when a new firmware confirmed itself (rollback
+  otadata write) during playback. Fix in `dcd_dwc2.c` (`N-Series AVB16
+  PATCH`): 16 drops in a row with ISOODRP set -> flush the RX FIFO; ~2 ms of
+  audio lost. Short flash writes (NVS) never broke it. Waiting for "USB idle"
+  is no answer: PipeWire's loopback keeps the device open for good.
+  Console: `F` erases a spare sector (0xF00000, outside the partitions) to
+  repeat the test; `U` dumps the OUT completions (ok / zero / failed), RX FIFO
+  flushes and the DWC2 endpoint registers.
+- **The audio task once stopped for good** ~13 s after a boot (1.1.1 first
+  boot, 2026-12-05): tick "rescued" it 8000/s, core 1 idle, nothing sent;
+  not seen again in the next 4 boots. Cause unknown (it shares the EMAC transmit mutex
+  with lwIP). Since 1.1.1 `tx_stall` logs `AUDIO TASK STALLED` with its state
+  and the mutex holder, and reboots after 2 s; `audio_stall_reboots` in
+  /api/status counts it across reboots. If it shows up, that log line is the
+  lead.
 - **Timestamp ONLY gPTP event messages** (SNAPTYPSEL 01, TSEVNTENA 1,
   TSMSTRENA 0 = Sync, Pdelay_Req, Pdelay_Resp). The DAC8's `en_ts4all` is the
   mode that hung the RX FIFO on USB16.
@@ -355,6 +398,7 @@ glitches at our 0.5 ms (Latency above) predate this; not re-tested.
 | `main/gptp.c`, `ptp_servo.c` | 802.1AS slave (from the AVB DAC8) |
 | `main/eth_ts.c` | EMAC bring-up and tuning, zero-copy AAF/AM824 peek, gPTP-only timestamping, raw TX |
 | `main/audio_out.c` | TinyUSB glue, the two packet hooks, feedback, pump |
+| `main/usbnic.c` | USB network adapter (CDC-NCM): AVDECC + IPv4 bridge with hairpin |
 | `main/jitterbuf.c` | receive ring (S32_LE) |
 | `main/console.c`, `main.c` | console; start order and the 5 s status lines |
 | `main/app_config.h`, `audio_format.h`, `tusb_config.h` | geometry, priorities, identity, USB sizes |

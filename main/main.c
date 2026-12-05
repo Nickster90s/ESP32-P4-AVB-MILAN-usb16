@@ -28,6 +28,7 @@
 #include "console.h"
 #include "sync_led.h"
 #include "web.h"
+#include "usbnic.h"
 #include "mdns.h"
 
 #include "esp_heap_caps.h"
@@ -148,11 +149,20 @@ void app_main(void)
 
     // 1. Ethernet
     ESP_ERROR_CHECK(eth_ts_init());
+    // Two GROUP entries of the EMAC's 8 address filters, before anything
+    // joins: all link-local IP multicast (224.0.0.x: all-hosts, mDNS, which
+    // lwIP joins itself) and all AVB stream addresses (91:e0:f0:00:xx:xx,
+    // MAAP's range, MAAP included). A received stream then takes no entry of
+    // its own (1.1.0 ran out of entries at the second bound stream), and the
+    // USB network adapter's computer address fits (usbnic.c).
+    static const uint8_t IP_LL_MCAST[6] = { 0x01, 0x00, 0x5e, 0x00, 0x00, 0x00 };
+    static const uint8_t AVB_STREAMS[6] = { 0x91, 0xe0, 0xf0, 0x00, 0x00, 0x00 };
+    eth_ts_mac_group_add(IP_LL_MCAST, 0x20);
+    eth_ts_mac_group_add(AVB_STREAMS, 0x30);
     ESP_ERROR_CHECK(eth_ts_start());
-    eth_ts_mcast_allow(0xE0000001);   // 224.0.0.1   all-hosts / IGMP (web page)
-    eth_ts_mcast_allow(0xE00000FB);   // 224.0.0.251 mDNS
 
     // 2. USB and the rings
+    usbnic_init();                    // picks the USB descriptor: with or without the network adapter
     ESP_ERROR_CHECK(audio_out_init());
     jb_init();
     ESP_ERROR_CHECK(mclk_init(audio_out_dma_depth_frames()));
@@ -165,6 +175,7 @@ void app_main(void)
 
     // 5. AVB control plane
     ESP_ERROR_CHECK(avb_start());
+    if (usbnic_start() != ESP_OK) ESP_LOGW(TAG, "USB network adapter did not start");
 
     ESP_ERROR_CHECK(console_start());
     mdns_up();

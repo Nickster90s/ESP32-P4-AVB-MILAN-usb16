@@ -57,6 +57,12 @@ bool      eth_ts_link_up(void);
 uint32_t  eth_ts_link_changes(void);
 // Every software restart goes through this, never esp_restart(): see eth_ts.c.
 void      eth_ts_reboot(void);
+esp_err_t eth_ts_mac_group_add(const uint8_t mac[6], uint8_t mask);   // mask bit n: byte n not compared
+void     *eth_ts_tx_holder(void);
+// USB network adapter (usbnic.c): a tap on ARP/IPv4 received (true = consumed,
+// not for lwIP), and frames into lwIP as if received.
+void      eth_ts_register_ip_tap(bool (*tap)(const uint8_t *f, uint32_t len));
+bool      eth_ts_stack_inject(const uint8_t *f, uint32_t len);   // TaskHandle_t holding the driver's transmit mutex, or NULL
 const uint8_t *eth_ts_mac(void);
 void eth_ts_link_info(int *mbit, bool *full_duplex);
 esp_err_t eth_ts_raw_tx(const void *frame, uint32_t len);   // a complete Ethernet frame
