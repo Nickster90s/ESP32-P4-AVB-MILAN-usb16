@@ -126,13 +126,15 @@ static void status_task(void *arg)
 }
 
 // mDNS, only so that the web page can be found without knowing the address:
-// http://n-series-avb16-XXXXXX.local/ (XXXXXX = the end of the MAC).
+// http://n-series-usb16-XXXXXX.local/ (XXXXXX = the end of the MAC).
 static void mdns_up(void)
 {
     if (mdns_init() != ESP_OK) { ESP_LOGW(TAG, "mDNS did not start"); return; }
     const uint8_t *m = eth_ts_mac();
     char host[40];
-    snprintf(host, sizeof(host), "n-series-avb16-%02x%02x%02x", m[3], m[4], m[5]);
+    snprintf(host, sizeof(host), "n-series-usb16-%02x%02x%02x", m[3], m[4], m[5]);
+    // Same host name as the AoIP firmware on this board (n-series-<board>-xxxxxx):
+    // a page address survives a switch between them.
     mdns_hostname_set(host);
     mdns_instance_name_set(AP_DEFAULT_NAME);
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);

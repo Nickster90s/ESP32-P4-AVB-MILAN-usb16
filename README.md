@@ -25,7 +25,7 @@ latency of the device alone is about the presentation offset + 0.9 ms
 CRF output, hours-long soaks. See `CLAUDE.md` for the details.
 
 **Web page** (since 1.1.0): `http://<its link-local address>/` or
-`http://n-series-avb16-XXXXXX.local/` -- gPTP, USB, clock source, every
+`http://n-series-usb16-XXXXXX.local/` -- gPTP, USB, clock source, every
 stream, capture mute, and the signed firmware update: from the update server
 (products `avbusb16` / `avbusb16v3`) or a `.fw` file. The page also offers the
 AoIP USB16 firmware (`usb16` / `usb16v3`, `../esp32p4-aoip-usb16`): the same
